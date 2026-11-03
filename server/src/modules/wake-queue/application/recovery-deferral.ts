@@ -7,7 +7,7 @@ import { hasInteractionContinuationWakeContext } from "../domain/context.js";
 import { readNonEmptyString } from "../domain/values.js";
 import type { DurableWakeAdmissionReceipt, WakeReceiptSeed } from "./ports.js";
 
-type DeferralCondition = { recoveryActionId: string | null; reason: string; message: string };
+type DeferralCondition = { recoveryActionId: string | null; reason: string; message: string; cause?: string; runId?: string };
 type ReceiptSeed = WakeReceiptSeed & Partial<DurableWakeAdmissionReceipt>;
 
 export type WakeRecoveryDeferralStore<Publication> = {
@@ -22,7 +22,7 @@ export function createWakeRecoveryDeferral<Publication>(
   store: WakeRecoveryDeferralStore<Publication>,
 ) {
   return async function defer({
-    request, existingRequestId, commentId, contextSnapshot, condition, nextAction, coalesce, publications,
+    request, existingRequestId, commentId, contextSnapshot, condition, nextAction, coalesce, publications, forceDurable,
   }: {
     request: ReceiptSeed;
     existingRequestId?: string;
@@ -32,12 +32,15 @@ export function createWakeRecoveryDeferral<Publication>(
     nextAction: string;
     coalesce: boolean;
     publications: Publication[];
+    /** A handoff-cleanup deferral must stay a dispatchable receipt even when no
+     * comment or interaction backs it: the handing-off run's cleanup re-dispatches it. */
+    forceDurable?: boolean;
   }): Promise<{ kind: "deferred"; admitted?: true }> {
     if (existingRequestId) {
       const saved = await store.updateWait({ requestId: existingRequestId, agentId: request.agentId, condition, publications });
       return saved ? { kind: "deferred", admitted: true } : { kind: "deferred" };
     }
-    if (durableChat || commentId || hasInteractionContinuationWakeContext(contextSnapshot) ||
+    if (forceDurable || durableChat || commentId || hasInteractionContinuationWakeContext(contextSnapshot) ||
       readNonEmptyString(contextSnapshot.nativeStatusWakeIntentId)) {
       const commentIds = [...new Set([...queuedCommentIdsFromRunContext(contextSnapshot), ...(commentId ? [commentId] : [])])];
       await store.insertDeferred({

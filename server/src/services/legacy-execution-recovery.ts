@@ -96,6 +96,10 @@ export function legacyExecutionNeedsReconciliation(
   // provider action happened, so there is nothing to reconcile. Its
   // continuation is bounded by the server-restart lane, not the failure count.
   if (isReplacedPreparation({ ...run, controllerBootId: run.controllerBootId ?? null })) return false;
+  // A reassignment stop confirmed by the dispatcher is housekeeping, not a
+  // failed provider attempt; do not mint a reconciliation hold for it.
+  if (run.status === "cancelled" && run.errorCode === "issue_reassigned"
+      && run.resultJson?.reassignmentStopConfirmed === true) return false;
   if (executionFailureRetryCount(run) >= 2) return true;
   return !(
     evidence?.kind === "bootstrap" && evidence.providerWorkStarted === false

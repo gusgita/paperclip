@@ -8,7 +8,26 @@ export const WORKSPACE_HEAVY_DIR_NAMES = [
   ".next",
   ".turbo",
   ".cache",
+  // Python and tool caches. Regenerable per run, and large in practice
+  // (a project-local virtualenv alone is hundreds of MB).
+  ".venv",
+  "venv",
+  ".virtualenv",
+  "__pycache__",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".tox",
+  ".nox",
 ] as const;
+
+/**
+ * Heavy names whose exact spelling varies per project. Tar treats these as
+ * wildcards (`.next` also matches `.next-e2e`, `.next-build`, ...). They are
+ * marked so the snapshot matcher applies tar's rules instead of literal
+ * matching.
+ */
+export const WORKSPACE_HEAVY_DIR_GLOBS = [".next*"] as const;
 
 export const WORKSPACE_HEAVY_DIR_EXCLUDES = WORKSPACE_HEAVY_DIR_NAMES.flatMap((entry) => [
   entry,
@@ -45,14 +64,16 @@ export function resolveSshWorkspaceSyncExcludes(input: {
   workspaceFileMode?: "all";
   workspaceExclude?: string[];
 }): { workspace: string[]; repository: (repositoryPath: string) => string[] } {
-  const heavy = input.workspaceFileMode === "all" ? [] : [...WORKSPACE_HEAVY_DIR_EXCLUDES];
+  const mark = (entry: string) => `${SSH_GLOB_EXCLUDE_PREFIX}${entry}`;
+  const heavy = input.workspaceFileMode === "all"
+    ? []
+    : [...WORKSPACE_HEAVY_DIR_EXCLUDES, ...WORKSPACE_HEAVY_DIR_GLOBS.map(mark)];
   const callerLiteral: string[] = [];
   const callerGlob: string[] = [];
   for (const entry of input.workspaceExclude ?? []) {
     if (/[*?[]/.test(excludePatternCore(entry))) callerGlob.push(entry);
     else callerLiteral.push(...(entry.startsWith("*/") ? [entry] : [entry, `*/${entry}`]));
   }
-  const mark = (entry: string) => `${SSH_GLOB_EXCLUDE_PREFIX}${entry}`;
   return {
     workspace: [...new Set([...heavy, ...callerLiteral, ...callerGlob.map(mark)])],
     repository: (repositoryPath) => [...new Set([

@@ -870,6 +870,62 @@ describe("ssh env-lab fixture", () => {
     expect(await git(localRepo, ["status", "--short"])).not.toContain("._tracked.txt");
   }, SSH_FIXTURE_TEST_TIMEOUT_MS);
 
+  it("keeps regenerable build trees out of a baseline-less SSH restore", async () => {
+    const rootDir = await createFixtureRootDir();
+    const statePath = path.join(rootDir, "state.json");
+    const localRepo = path.join(rootDir, "restore-local");
+    const plainDir = path.join(rootDir, "restore-local-plain");
+
+    await mkdir(localRepo, { recursive: true });
+    await git(localRepo, ["init"]);
+    await git(localRepo, ["checkout", "-b", "main"]);
+    await git(localRepo, ["config", "user.name", "Paperclip Test"]);
+    await git(localRepo, ["config", "user.email", "test@paperclip.dev"]);
+    await writeFile(path.join(localRepo, "tracked.txt"), "base\n", "utf8");
+    await git(localRepo, ["add", "tracked.txt"]);
+    await git(localRepo, ["commit", "-m", "initial"]);
+    await mkdir(plainDir, { recursive: true });
+    await writeFile(path.join(plainDir, "tracked.txt"), "base\n", "utf8");
+
+    const started = await startSshEnvLabFixtureOrSkip(statePath, "SSH restore excludes test");
+    if (!started) return;
+    const config = await buildSshEnvLabFixtureConfig(started);
+    const spec = {
+      ...config,
+      remoteCwd: started.workspaceDir,
+    } as const;
+    const gitRemote = path.posix.join(started.workspaceDir, "git-root");
+    const plainRemote = path.posix.join(started.workspaceDir, "plain-root");
+
+    await prepareWorkspaceForSshExecution({ spec, localDir: localRepo, remoteDir: gitRemote });
+    await prepareWorkspaceForSshExecution({ spec, localDir: plainDir, remoteDir: plainRemote });
+
+    // A run directory can hold heavy trees a cleanup missed, or be seeded from
+    // a checkout that still had them. Neither restore branch may carry them
+    // back: they are regenerable and dominated the r3 sync-back evidence.
+    for (const remoteDir of [gitRemote, plainRemote]) {
+      await runSshCommand(
+        config,
+        `mkdir -p ${JSON.stringify(path.posix.join(remoteDir, "node_modules"))} ${JSON.stringify(path.posix.join(remoteDir, ".next"))} ${JSON.stringify(path.posix.join(remoteDir, "pkg", "dist"))}` +
+        ` && printf "heavy\\\\n" > ${JSON.stringify(path.posix.join(remoteDir, "node_modules", "heavy.txt"))}` +
+        ` && printf "heavy\\\\n" > ${JSON.stringify(path.posix.join(remoteDir, ".next", "heavy.txt"))}` +
+        ` && printf "heavy\\\\n" > ${JSON.stringify(path.posix.join(remoteDir, "pkg", "dist", "heavy.txt"))}` +
+        ` && printf "kept\\\\n" > ${JSON.stringify(path.posix.join(remoteDir, "remote-change.txt"))}`,
+        { timeoutMs: 30_000 },
+      );
+    }
+
+    await restoreWorkspaceFromSshExecution({ spec, localDir: localRepo, remoteDir: gitRemote });
+    await restoreWorkspaceFromSshExecution({ spec, localDir: plainDir, remoteDir: plainRemote });
+
+    for (const localDir of [localRepo, plainDir]) {
+      expect(await readFile(path.join(localDir, "remote-change.txt"), "utf8")).toBe("kept\n");
+      await expect(stat(path.join(localDir, "node_modules"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(path.join(localDir, ".next"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(path.join(localDir, "pkg", "dist"))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  }, SSH_FIXTURE_TEST_TIMEOUT_MS);
+
   it("preserves both concurrent SSH restores in a shared git workspace", async () => {
     const rootDir = await createFixtureRootDir();
     const statePath = path.join(rootDir, "state.json");

@@ -1847,6 +1847,12 @@ async function restoreWorkspaceRootFromSsh(input: {
   hasProjectRepositories?: boolean;
 }): Promise<void> {
   const remoteDir = input.remoteDir;
+  // The restore (sync-back) direction must carry the same heavy-dir excludes as
+  // the sync-in direction (#13221 parity): a run dir realized before a cleanup
+  // or seeded from a bloat-free checkout can still hold node_modules/.next*
+  // trees, and a baseline-less restore would merge them back verbatim (the r3
+  // evidence: a 126.5 MB .next came back through the git-snapshot branch).
+  const restoreExcludes = resolveSshWorkspaceSyncExcludes({}).workspace;
   if (input.baselineSnapshot) {
     const stagingDir = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-ssh-sync-back-"));
     const importedRef = input.restoreGitHistory
@@ -1918,7 +1924,7 @@ async function restoreWorkspaceRootFromSsh(input: {
       spec: input.spec,
       remoteDir,
       localDir: input.localDir,
-      exclude: [".git", ".paperclip-runtime", ...projectRepositoryEntries],
+      exclude: [".git", ".paperclip-runtime", ...projectRepositoryEntries, ...restoreExcludes],
       preserveLocalEntries: [".git", ...projectRepositoryEntries],
       onProgress: input.onProgress,
       progressLabel: input.progressLabel,
@@ -1930,7 +1936,7 @@ async function restoreWorkspaceRootFromSsh(input: {
     spec: input.spec,
     remoteDir,
     localDir: input.localDir,
-    exclude: [".paperclip-runtime"],
+    exclude: [".paperclip-runtime", ...restoreExcludes],
     onProgress: input.onProgress,
     progressLabel: input.progressLabel,
   });

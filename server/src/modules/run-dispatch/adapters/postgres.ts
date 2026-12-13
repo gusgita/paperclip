@@ -782,7 +782,12 @@ export function createPostgresRunDispatchAdapter(
           })().then((rows) => rows[0] ?? null);
 
     const wakeCommentId = deriveCommentId(context);
-    const isInteractionWake = allowsIssueInteractionWake(
+    // Agent-directed interactions (ask_user_questions with addresseeAgentId)
+    // create their wake with wakeReason "interaction_pending" and no comment id,
+    // so the comment-derived ownership bypass below never fires and the addressee
+    // wake dies at the staleness gate (docs/api/issues.md promises the opposite).
+    // Treat the documented reason as an interaction wake directly.
+    const isInteractionWake = context.wakeReason === "interaction_pending" || allowsIssueInteractionWake(
       context,
       ISSUE_TREE_CONTROL_INTERACTION_WAKE_REASONS,
     );

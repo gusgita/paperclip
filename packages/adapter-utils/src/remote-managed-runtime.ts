@@ -292,6 +292,18 @@ export async function prepareRemoteManagedRuntime(input: {
         onProgress,
         repositories: repositoryBaselines,
       });
+      // The synced run workspace lives under .paperclip-runtime/runs/<runId> on
+      // the remote host. Restore has merged everything back locally; remove the
+      // run directory so per-run staging cannot accumulate on long-lived SSH
+      // hosts (observed growth: ~59 GB).
+      if (preparedWorkspace && !input.retainRuntime) {
+        const runDir = path.posix.join(baseWorkspaceRemoteDir, ".paperclip-runtime", "runs", input.runId);
+        try {
+          await runSshCommand(input.spec, `rm -rf -- ${shellQuote(runDir)}`, { timeoutMs: 15_000 });
+        } catch (error) {
+          console.warn(`[paperclip] Failed to remove the remote run directory ${runDir}; it is safe to delete. ${String(error)}`);
+        }
+      }
     } catch (error) { failure = error; }
     for (const asset of input.assets ?? []) {
       if (!asset.restore) continue;

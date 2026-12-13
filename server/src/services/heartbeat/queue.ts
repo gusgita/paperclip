@@ -5421,7 +5421,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
               commentId: wakeCommentId,
               contextSnapshot: enrichedContextSnapshot,
               condition: { recoveryActionId: executionBlocker.recoveryActionId, ...continuationWait,
-                ...(awaitsHandoffCleanup ? { cause: executionBlocker.cause, runId: handoffRunId } : {}) },
+                ...(awaitsHandoffCleanup && handoffRunId ? { cause: executionBlocker.cause, runId: handoffRunId } : {}) },
               nextAction: executionBlocker.nextAction,
               coalesce: coalesceExecutionWait,
               forceDurable: awaitsHandoffCleanup,

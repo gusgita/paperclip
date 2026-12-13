@@ -632,15 +632,9 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         const args = ["run", "--format", "json"];
         if (printLogs) args.push("--print-logs");
         if (resumeSessionId) args.push("--session", resumeSessionId);
-        if (model) args.push("--model", model);
-        if (variant) args.push("--variant", variant);
-        // OpenCode prefers the inherited PWD over process.cwd(). Use the realized
-        // workspace unless the operator already selected a directory explicitly.
-        const optionTerminator = extraArgs.indexOf("--");
-        const extraOptionArgs = optionTerminator === -1 ? extraArgs : extraArgs.slice(0, optionTerminator);
-        if (!extraOptionArgs.some((arg) => arg === "--dir" || arg.startsWith("--dir="))) {
-          args.push("--dir", effectiveExecutionCwd);
-        }
+        // OpenCode v2 removed `run --variant`; the reasoning effort rides on the
+        // model reference instead (`<model>#<variant>`).
+        if (model) args.push("--model", variant ? `${model}#${variant}` : model);
         if (extraArgs.length > 0) args.push(...extraArgs);
         return args;
       };

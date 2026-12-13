@@ -1246,6 +1246,26 @@ describe("mapFinalResultForTest", () => {
     expect(Number.isFinite(Date.parse(result.retryNotBefore!))).toBe(true);
   });
 
+  it("resolves the served model from the runtime block and cached tokens from cache_read_tokens", () => {
+    const result = mapFinalResultForTest({
+      terminal: {
+        runId: "run-usage",
+        status: "succeeded",
+        payload: {
+          status: "succeeded",
+          output: "done",
+          usage: { input_tokens: 1200, output_tokens: 300, total_tokens: 1500, cache_read_tokens: 900, cache_write_tokens: 40 },
+          runtime: { provider: "zai", model: "glm-5.3-flash" },
+        },
+      },
+      outputChunks: [],
+      sessionKey: "session-key",
+      strategy: "issue",
+    });
+    expect(result.model).toBe("glm-5.3-flash");
+    expect(result.usage).toMatchObject({ inputTokens: 1200, outputTokens: 300, cachedInputTokens: 900 });
+  });
+
   it("maps gateway shutdown interruptions to retryable failed outcomes while keeping deliberate cancels unchanged", () => {
     const shutdown = mapFinalResultForTest({
       terminal: {

@@ -71,6 +71,30 @@ describe("remote managed runtime", () => {
     }
   });
 
+  it("removes the remote run directory after a successful workspace restore", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "paperclip-ssh-rundir-"));
+    cleanupDirs.push(root);
+    const prepared = await prepareRemoteManagedRuntime({
+      spec: { host: "127.0.0.1", port: 2222, username: "fixture", remoteWorkspacePath: "/app", remoteCwd: "/app",
+        privateKey: "PRIVATE KEY", knownHosts: "KNOWN HOSTS", strictHostKeyChecking: true },
+      runId: "leaky", adapterKey: "test", workspaceLocalDir: root,
+    });
+    expect(prepared.workspaceRemoteDir).toBe("/app/.paperclip-runtime/runs/leaky/workspace");
+    await prepared.restoreWorkspace();
+    expect(runSshCommand).toHaveBeenCalledWith(
+      expect.anything(), "rm -rf -- '/app/.paperclip-runtime/runs/leaky'", expect.anything(),
+    );
+
+    runSshCommand.mockClear();
+    const retained = await prepareRemoteManagedRuntime({
+      spec: { host: "127.0.0.1", port: 2222, username: "fixture", remoteWorkspacePath: "/app", remoteCwd: "/app",
+        privateKey: "PRIVATE KEY", knownHosts: "KNOWN HOSTS", strictHostKeyChecking: true },
+      runId: "kept", adapterKey: "test", workspaceLocalDir: root, retainRuntime: true,
+    });
+    await retained.restoreWorkspace();
+    expect(runSshCommand.mock.calls.some(call => call[1]?.includes("/app/.paperclip-runtime/runs/kept"))).toBe(false);
+  });
+
   it("isolates managed credentials for overlapping in-place SSH runs and removes each private runtime after copy-back", async () => {
     const rootDir = await mkdtemp(path.join(os.tmpdir(), "paperclip-ssh-credentials-"));
     cleanupDirs.push(rootDir);

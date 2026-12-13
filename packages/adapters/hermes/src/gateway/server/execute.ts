@@ -726,8 +726,14 @@ function parseUsage(value: unknown): UsageSummary | undefined {
   const source = asRecord(record.usage) ?? record;
   const inputTokens = asNumber(source.input_tokens ?? source.inputTokens ?? source.input, 0);
   const outputTokens = asNumber(source.output_tokens ?? source.outputTokens ?? source.output, 0);
-  const cachedInputTokens = asNumber(source.cached_input_tokens ?? source.cachedInputTokens, 0);
-  if (inputTokens <= 0 && outputTokens <= 0 && cachedInputTokens <= 0) return undefined;
+  // The Hermes gateway reports cached tokens as cache_read_tokens /
+  // cache_write_tokens; accept the snake_case aliases alongside the camelCase
+  // ones other harnesses send.
+  const cachedInputTokens = asNumber(
+    source.cached_input_tokens ?? source.cachedInputTokens ?? source.cache_read_tokens, 0,
+  );
+  const cachedWriteTokens = asNumber(source.cache_write_tokens ?? source.cacheWriteTokens, 0);
+  if (inputTokens <= 0 && outputTokens <= 0 && cachedInputTokens <= 0 && cachedWriteTokens <= 0) return undefined;
   return {
     inputTokens,
     outputTokens,
@@ -749,7 +755,10 @@ function extractSessionId(value: unknown): string | null {
 
 function extractModel(value: unknown): string | null {
   const record = asRecord(value);
-  return nonEmpty(record?.model) ?? nonEmpty(asRecord(record?.usage)?.model);
+  // The Hermes gateway never sets a top-level model; the served model lives in
+  // the runtime block ({provider, model}) of the run record.
+  return nonEmpty(record?.model) ?? nonEmpty(asRecord(record?.usage)?.model)
+    ?? nonEmpty(asRecord(record?.runtime)?.model);
 }
 
 function extractErrorMessage(value: unknown): string | null {

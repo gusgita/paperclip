@@ -194,6 +194,43 @@ export async function resolveGitHubOperationCredentials(
 ) {
   const { run, context } = await captureRunIdentityWithRetry(db, input, { readScope: "github_credentials" });
   if (!context) throw forbidden("This run predates managed GitHub credentials");
+  // Fork patch (self-hosted PAT git credentials; upstream #17302, #18765, #21944):
+  // an api_key GitHub connector connection (the documented "Personal access token
+  // (advanced)" token path) supplies the run shell git credential, mirroring the
+  // low-trust workspace-prepare and propose_pull_request flows that already use
+  // resolveAuthorizedGitHubPat. Runs whose company has no such connection fall
+  // through to the managed OAuth identity unchanged.
+  const pat = await resolveAuthorizedGitHubPat(db, run, context);
+  if (pat) {
+    if (pat.status === "unavailable") {
+      const summary: GitHubCredentialSummary = {
+        status: "unavailable",
+        source: pat.source,
+        reason: pat.reason,
+      };
+      await saveGitHubSummary(db, context, summary);
+      return {
+        identityContextId: context.id,
+        revision: context.revision,
+        ...summary,
+        env: {} as Record<string, string>,
+      };
+    }
+    const summary: GitHubCredentialSummary = {
+      status: "available",
+      source: pat.source,
+      connectionId: pat.connectionId,
+      grantId: pat.grantId,
+      authenticationMode: "managed",
+    };
+    await saveGitHubSummary(db, context, summary);
+    return {
+      identityContextId: context.id,
+      revision: context.revision,
+      ...summary,
+      env: buildGitAuthInvocation({ token: pat.token, source: "managed_connection", secretName: null }).env,
+    };
+  }
   return resolveCapturedGitHubCredentials(db, run, context);
 }
 
